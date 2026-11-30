@@ -204,3 +204,18 @@ Résultats (SOAPAction `"http://supnum.mr/bib/emprunterLivre"`) :
    - ajout de préfixes génériques (`tns`, espace WSDL par défaut), de nombreux espaces de noms de policy/sécurité et d'attributs `wsam:Action` sur input/output/fault.
 
    Le contrat publié n'est donc plus le contrat convenu : il est plus pauvre et différent dans ses noms. `wsdlLocation` est indispensable en contract-first. Il a été remis dans le code final.
+
+## Conclusion
+
+1. **Deux différences (au moins) entre le WSDL de la partie A et celui de la partie B.**
+   - **Types et contraintes** : en A, `isbn` et `dateRetour` sont des `xs:string` sans contrainte, et tous les éléments sont `minOccurs="0"`. En B, `isbn` est de type `IsbnType` avec un `xs:pattern`, `dateRetour` est un `xs:date`, et les éléments sont obligatoires (`minOccurs` = 1 par défaut). Le contrat B porte les règles métier ; le contrat A ne reflète que les types Java.
+   - **Qualification des éléments** : en A, pas d'`elementFormDefault`, donc `unqualified` : `<idAdherent>` est sans préfixe. En B, `elementFormDefault="qualified"` : `<bib:idAdherent>`. Le même message n'est donc pas compatible avec les deux services (vérifié à l'étape 6).
+   - **Action SOAP** : `soapAction=""` en A, `soapAction="http://supnum.mr/bib/emprunterLivre"` en B.
+   - **Noms et structure** : en A, ils sont dérivés du code (portType `EmpruntService`, binding `EmpruntPortBinding`, message de fault `LivreIndisponibleException`, schéma externe `?xsd=1`). En B, ils sont choisis par le concepteur (portType `EmpruntPortType`, binding `EmpruntSoapBinding`, message `LivreIndisponibleFault`, schéma inline). Le WSDL B n'a qu'une opération (pas de `rendreLivre`).
+
+2. **Renommer `dateRetour` dans le code.** C'est le projet **code-first (partie A)** qui voit son contrat changer : le WSDL/XSD étant régénéré depuis les champs Java au démarrage, l'élément `<dateRetour>` change de nom en silence, sans aucune modification visible d'un fichier de contrat. En contract-first, le WSDL est la source : renommer un champ dans l'implémentation est impossible sans régénérer les classes depuis le WSDL (le code ne compilerait plus), donc le contrat ne bouge pas par accident.
+   Risque pour les clients : leurs stubs générés depuis l'ancien WSDL attendent toujours `<dateRetour>`. JAXB ignore les éléments inconnus : le client ne plante pas, il reçoit `dateRetour = null` en silence (comme l'erreur `bib:numero` de l'étape 3). C'est une rupture de compatibilité silencieuse, détectée trop tard, en production.
+
+3. **Choix d'approche.**
+   - **Service Paiement** (consommé par Scolarité en .NET, Bibliothèque en PHP et le portail en Node.js) : **contract-first**. Le WSDL est l'accord entre trois équipes et trois langages. Il doit être écrit, revu et versionné avant le code, être indépendant de Java, et exprimer les contraintes (montants en `xs:decimal`, motifs, `xs:date`, éléments obligatoires, faults typées). Chaque équipe génère son client (`svcutil`/`dotnet-svcutil`, `wsdl2php`, `soap` pour Node) à partir du même fichier, et une évolution du code Java ne peut pas casser les clients par accident. On ajoute `@SchemaValidation` pour faire respecter le contrat.
+   - **Prototype interne de deux jours** : **code-first**. Un seul consommateur, aucun besoin de négocier un contrat : on écrit la classe Java, le WSDL est produit automatiquement, et on itère vite. À condition, si le prototype devient un vrai service, de **figer le WSDL** (le récupérer via `?wsdl`, le versionner et passer en contract-first avec `wsdlLocation`) avant la production.
