@@ -172,3 +172,35 @@ Projet `emprunt-contractfirst/` : `pom.xml` (copie de la partie A, `artifactId` 
 3. **Type Java de `dateRetour`.** `javax.xml.datatype.XMLGregorianCalendar` (dans `EmpruntType` ; même chose pour `retourPrevu` dans `LivreIndisponible`), car le contrat déclare `xs:date`. En partie A c'était l'inverse : le champ Java `String dateRetour` a produit `xs:string` dans le XSD généré. Le contrat ne disait donc pas que c'est une date, et n'importe quelle chaîne était acceptée. Ici le type est imposé par le contrat ; d'où la méthode utilitaire `date(LocalDate)` dans l'implémentation pour convertir `LocalDate` → `XMLGregorianCalendar`.
 
 4. **Classe d'exception générée.** `LivreIndisponibleFault` (annotée `@WebFault(name = "LivreIndisponible", targetNamespace = "http://supnum.mr/bib")`, constructeur `LivreIndisponibleFault(String message, LivreIndisponible faultInfo)`). Son nom vient de l'attribut `name` du **`wsdl:message`** référencé par la fault : `<wsdl:message name="LivreIndisponibleFault">`. Le bean de détail `LivreIndisponible` tire, lui, son nom de l'**élément** XSD `LivreIndisponible`, et le `name` de `@WebFault` vient aussi de cet élément. En partie A, c'était l'inverse : le nom de la classe Java `LivreIndisponibleException` avait donné son nom au message du WSDL.
+
+## Étape 6
+
+Fichiers : `emprunt-contractfirst/src/main/java/mr/supnum/bib/impl/EmpruntServiceImpl.java` (avec `@SchemaValidation`) et `Serveur.java`. Messages dans `emprunt-contractfirst/xml/` : `01-emprunter.xml` (version qualifiée), `02-livre-indisponible.xml`, `03-isbn-invalide.xml`. Sorties curl : `resultats-etape6.txt`. WSDL publiés : `wsdl-publie-avec-wsdlLocation.xml`, `wsdl-sans-wsdlLocation.xml` + `schema-sans-wsdlLocation.xsd`.
+
+Résultats (SOAPAction `"http://supnum.mr/bib/emprunterLivre"`) :
+
+| Message | Sans `@SchemaValidation` | Avec `@SchemaValidation` |
+|---|---|---|
+| `01-emprunter.xml` de la partie A (non qualifié) | 500, `S:Server`, `Cannot invoke "String.equals(Object)" because "isbn" is null` | 500, `S:Client`, `cvc-complex-type.2.4.a: Invalid content was found starting with element 'idAdherent'. One of '{"http://supnum.mr/bib":idAdherent}' is expected.` |
+| `01-emprunter.xml` qualifié | 200, `E-2026-0812` | 200, `E-2026-0812` |
+| ISBN `978-2-10-074444-4` | 500, `S:Server`, `Livre indisponible` + `<detail><LivreIndisponible>` | idem |
+| ISBN `978-2-10` | **200**, emprunt accepté | **500, `S:Client`**, `cvc-pattern-valid` |
+
+1. **Le WSDL publié est-il celui fourni ?** Oui. Après normalisation (`xmllint --c14n | xmllint --format`), la seule différence avec `src/main/resources/wsdl/EmpruntService.wsdl` est le commentaire `<!-- Published by XML-WS Runtime ... -->` ajouté par Metro. Le schéma reste **inline** (pas de `?xsd=1`), et on y retrouve bien `<xs:pattern value="97[89]-\d-\d{2,5}-\d{2,6}-\d"/>` dans `IsbnType`, ainsi que `xs:date` pour `dateRetour` et `retourPrevu`, le binding `EmpruntSoapBinding` et `soapAction="http://supnum.mr/bib/emprunterLivre"`. Grâce à `wsdlLocation`, Metro republie le contrat d'origine au lieu d'en générer un.
+
+2. **Faut-il modifier `01-emprunter.xml` ?** **Oui.** Envoyé tel quel, il échoue : `isbn` arrive à `null` dans l'implémentation (NullPointerException → Fault `Server`). Ce contrat déclare `elementFormDefault="qualified"` : les éléments locaux `idAdherent` et `isbn` appartiennent à l'espace `http://supnum.mr/bib`. Or le message de la partie A les écrivait **sans préfixe** (sans espace de noms), comme l'exigeait le schéma code-first (`unqualified`). JAXB ne reconnaît donc pas les éléments et laisse les paramètres à `null`. Correction : `<bib:idAdherent>` et `<bib:isbn>`. On le voit déjà dans le code généré : `@WebParam(name = "isbn", targetNamespace = "http://supnum.mr/bib")`. L'en-tête `SOAPAction` a été ajouté comme demandé. Remarque : Metro dispatche sur le nom qualifié de l'élément du Body, si bien qu'une `SOAPAction` vide ou erronée (`"urn:autre"`) a aussi donné 200 ; la `SOAPAction` reste néanmoins exigée par le contrat et d'autres serveurs (ou WS-Addressing activé) la vérifient.
+
+3. **ISBN `978-2-10`.**
+   - Sans `@SchemaValidation` : **accepté** (200, emprunt `E-2026-0812` créé). JAXB désérialise sans valider contre le XSD, et l'implémentation ne vérifie pas le format : le motif du contrat n'est qu'une documentation.
+   - Avec `@SchemaValidation` : **refusé** avant d'appeler le code, par une Fault `S:Client` (HTTP 500) :
+     `org.xml.sax.SAXParseException; cvc-pattern-valid: Value '978-2-10' is not facet-valid with respect to pattern '97[89]-\d-\d{2,5}-\d{2,6}-\d' for type 'IsbnType'.`
+     Le code est bien `Client`, car c'est la requête qui viole le contrat. La validation attrape aussi les erreurs silencieuses de l'étape 3 (éléments mal nommés ou non qualifiés).
+
+4. **Sans `wsdlLocation`.** Metro ne publie plus le fichier fourni : il **régénère** un WSDL à partir des annotations Java, comme en code-first (`wsdl-sans-wsdlLocation.xml`). Changements observés :
+   - le schéma n'est plus inline mais importé via `schemaLocation="...?xsd=1"` ;
+   - **le type `IsbnType` et son motif ont disparu** : `isbn` devient `xs:string`. Java n'a aucune trace du motif. Conséquence vérifiée : avec `@SchemaValidation` toujours présent, `978-2-10` est de nouveau **accepté (200)**, car la validation se fait contre le schéma généré ;
+   - `xs:date` est **conservé**, grâce à l'annotation `@XmlSchemaType(name = "date")` que wsimport a placée sur `dateRetour` ;
+   - les noms changent : binding `EmpruntPortBinding` (au lieu de `EmpruntSoapBinding`), message `emprunterLivre` (au lieu de `emprunterLivreRequest`), fault `LivreIndisponibleFault` (au lieu de `LivreIndisponible`) ;
+   - ajout de préfixes génériques (`tns`, espace WSDL par défaut), de nombreux espaces de noms de policy/sécurité et d'attributs `wsam:Action` sur input/output/fault.
+
+   Le contrat publié n'est donc plus le contrat convenu : il est plus pauvre et différent dans ses noms. `wsdlLocation` est indispensable en contract-first. Il a été remis dans le code final.

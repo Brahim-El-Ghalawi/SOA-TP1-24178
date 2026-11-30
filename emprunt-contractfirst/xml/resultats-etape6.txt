@@ -1,0 +1,47 @@
+### Envoi de emprunt-codefirst/xml/01-emprunter.xml SANS modification (parametres non qualifies)
+HTTP/1.1 500 Internal Server Error
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault xmlns:ns4="http://www.w3.org/2003/05/soap-envelope"><faultcode>S:Server</faultcode><faultstring>Cannot invoke "String.equals(Object)" because "isbn" is null</faultstring></S:Fault></S:Body></S:Envelope>
+### 01-emprunter.xml  (SOAPAction: "http://supnum.mr/bib/emprunterLivre", sans @SchemaValidation)
+HTTP/1.1 200 OK
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><emprunterLivreResponse xmlns="http://supnum.mr/bib"><emprunt><numero>E-2026-0812</numero><dateRetour>2026-12-14</dateRetour></emprunt></emprunterLivreResponse></S:Body></S:Envelope>
+### 02-livre-indisponible.xml  (SOAPAction: "http://supnum.mr/bib/emprunterLivre", sans @SchemaValidation)
+HTTP/1.1 500 Internal Server Error
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault xmlns:ns4="http://www.w3.org/2003/05/soap-envelope"><faultcode>S:Server</faultcode><faultstring>Livre indisponible</faultstring><detail><LivreIndisponible xmlns="http://supnum.mr/bib"><isbn>978-2-10-074444-4</isbn><retourPrevu>2026-12-02</retourPrevu></LivreIndisponible></detail></S:Fault></S:Body></S:Envelope>
+### 03-isbn-invalide.xml  (SOAPAction: "http://supnum.mr/bib/emprunterLivre", sans @SchemaValidation)
+HTTP/1.1 200 OK
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><emprunterLivreResponse xmlns="http://supnum.mr/bib"><emprunt><numero>E-2026-0812</numero><dateRetour>2026-12-14</dateRetour></emprunt></emprunterLivreResponse></S:Body></S:Envelope>
+### 03-isbn-invalide.xml  (AVEC @SchemaValidation)
+HTTP/1.1 500 Internal Server Error
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault xmlns:ns4="http://www.w3.org/2003/05/soap-envelope"><faultcode>S:Client</faultcode><faultstring>org.xml.sax.SAXParseException; cvc-pattern-valid: Value '978-2-10' is not facet-valid with respect to pattern '97[89]-\d-\d{2,5}-\d{2,6}-\d' for type 'IsbnType'.</faultstring></S:Fault></S:Body></S:Envelope>
+### 01-emprunter.xml  (AVEC @SchemaValidation)
+HTTP/1.1 200 OK
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><emprunterLivreResponse xmlns="http://supnum.mr/bib"><emprunt><numero>E-2026-0812</numero><dateRetour>2026-12-14</dateRetour></emprunt></emprunterLivreResponse></S:Body></S:Envelope>
+### emprunt-codefirst/xml/01-emprunter.xml non qualifie (AVEC @SchemaValidation)
+HTTP/1.1 500 Internal Server Error
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault xmlns:ns4="http://www.w3.org/2003/05/soap-envelope"><faultcode>S:Client</faultcode><faultstring>org.xml.sax.SAXParseException; cvc-complex-type.2.4.a: Invalid content was found starting with element 'idAdherent'. One of '{"http://supnum.mr/bib":idAdherent}' is expected.</faultstring></S:Fault></S:Body></S:Envelope>
+
+### Question 4 : wsdlLocation retire (WSDL publie : wsdl-sans-wsdlLocation.xml / schema-sans-wsdlLocation.xsd)
+### 03-isbn-invalide.xml (AVEC @SchemaValidation, SANS wsdlLocation) -> accepte car le motif a disparu du schema publie
+HTTP/1.1 200 OK
+<emprunterLivreResponse xmlns="http://supnum.mr/bib"><emprunt><numero>E-2026-0812</numero><dateRetour>2026-12-14</dateRetour></emprunt></emprunterLivreResponse>
