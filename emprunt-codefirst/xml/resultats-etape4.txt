@@ -1,0 +1,36 @@
+### 06-fault-isbn-invalide.xml
+HTTP/1.1 500 Internal Server Error
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault xmlns:ns4="http://www.w3.org/2003/05/soap-envelope"><faultcode>S:Client</faultcode><faultstring>ISBN mal formé : 978-2-10</faultstring></S:Fault></S:Body></S:Envelope>
+### 07-fault-livre-indisponible.xml
+HTTP/1.1 500 Internal Server Error
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault xmlns:ns4="http://www.w3.org/2003/05/soap-envelope"><faultcode>S:Server</faultcode><faultstring>Livre indisponible</faultstring><detail><ns2:LivreIndisponible xmlns:ns2="http://supnum.mr/bib"><isbn>978-2-10-074444-4</isbn><retourPrevu>2026-12-02</retourPrevu></ns2:LivreIndisponible></detail></S:Fault></S:Body></S:Envelope>
+### 08-mustunderstand-1.xml
+HTTP/1.1 500 Internal Server Error
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault xmlns:ns4="http://www.w3.org/2003/05/soap-envelope"><faultcode>S:MustUnderstand</faultcode><faultstring>MustUnderstand headers:[{http://supnum.mr/bib}jeton] are not understood</faultstring></S:Fault></S:Body></S:Envelope>
+### 09-mustunderstand-0.xml
+HTTP/1.1 200 OK
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:emprunterLivreResponse xmlns:ns2="http://supnum.mr/bib"><emprunt><numero>E-2026-0813</numero><dateRetour>2026-12-14</dateRetour></emprunt></ns2:emprunterLivreResponse></S:Body></S:Envelope>
+### 10-rendre-numero-invalide.xml (apres modification de rendreLivre)
+HTTP/1.1 500 Internal Server Error
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault xmlns:ns4="http://www.w3.org/2003/05/soap-envelope"><faultcode>S:Client</faultcode><faultstring>Numéro d'emprunt inconnu : X-1999-0001</faultstring></S:Fault></S:Body></S:Envelope>
+### 05-rendre-corrige.xml (apres modification de rendreLivre)
+HTTP/1.1 200 OK
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:rendreLivreResponse xmlns:ns2="http://supnum.mr/bib"><penalite>0</penalite></ns2:rendreLivreResponse></S:Body></S:Envelope>

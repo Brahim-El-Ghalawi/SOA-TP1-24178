@@ -86,3 +86,61 @@ Résultats :
    - **Erreur 5** : l'implémentation Metro est tolérante sur l'ordre Header/Body : elle trouve le Body et ignore le Header facultatif mal placé. Le message n'est pourtant pas conforme à SOAP 1.1.
 
    Ces erreurs silencieuses sont les plus dangereuses : le client croit que l'appel a réussi. Seule une validation de schéma (voir `@SchemaValidation`, étape 6) les ferait remonter.
+
+## Étape 4
+
+Fichiers : `06-fault-isbn-invalide.xml` (cas 1), `07-fault-livre-indisponible.xml` (cas 2), `08-mustunderstand-1.xml` et `09-mustunderstand-0.xml` (cas 3), `10-rendre-numero-invalide.xml` (cas 4), `03-fault-sender-12.xml` (cas 5). Sorties curl complètes : `resultats-etape4.txt`.
+
+Code ajouté dans `rendreLivre` (puis serveur redémarré) :
+```java
+if (numeroEmprunt == null || !numeroEmprunt.startsWith("E-2026-"))
+    throw faultClient("Numéro d'emprunt inconnu : " + numeroEmprunt);
+```
+Test avec `X-1999-0001` → `HTTP 500`, `faultcode` = `S:Client`, `faultstring` = `Numéro d'emprunt inconnu : X-1999-0001`. Avec `E-2026-0812` → 200, `penalite` = 0.
+
+1. **Cas 1 et 2.**
+
+   | Cas | HTTP | faultcode | faultstring |
+   |---|---|---|---|
+   | 1 — ISBN `978-2-10` | 500 Internal Server Error | `S:Client` | `ISBN mal formé : 978-2-10` |
+   | 2 — ISBN `978-2-10-074444-4` | 500 Internal Server Error | `S:Server` | `Livre indisponible` |
+
+   En SOAP 1.1 sur HTTP, **toute** Fault est renvoyée avec le code HTTP 500, quel que soit le coupable : c'est le `faultcode` qui distingue Client et Server.
+
+2. **Le `<detail>` du cas 2.**
+   ```xml
+   <detail>
+     <ns2:LivreIndisponible xmlns:ns2="http://supnum.mr/bib">
+       <isbn>978-2-10-074444-4</isbn>
+       <retourPrevu>2026-12-02</retourPrevu>
+     </ns2:LivreIndisponible>
+   </detail>
+   ```
+   C'est l'objet `LivreIndisponibleInfo` (le `faultInfo` de l'exception) sérialisé par JAXB. Sa structure est décrite dans le contrat :
+   - le `portType` déclare `<fault name="LivreIndisponibleException" message="tns:LivreIndisponibleException"/>` sur `emprunterLivre` ;
+   - le `message` `LivreIndisponibleException` a un part `fault` qui pointe vers l'élément `tns:LivreIndisponible` ;
+   - dans le XSD (`?xsd=1`), `LivreIndisponible` est de type `tns:livreIndisponibleInfo` (séquence `isbn`, `retourPrevu`) ;
+   - le `binding` le déclare `<soap:fault name="LivreIndisponibleException" use="literal"/>`.
+
+   Le cas 1, lui, n'a **pas** de `<detail>` : c'est une `SOAPFaultException` construite à la main, non déclarée dans le WSDL.
+
+3. **Code choisi pour le livre indisponible.** JAX-WS a choisi **`Server`**. Pour une exception applicative déclarée (`@WebFault`), Metro met toujours `Server` par défaut, sans regarder la cause. Pourtant ce n'est **pas** une panne du serveur : le serveur fonctionne, la requête est bien formée, c'est une règle métier qui refuse la demande. Renvoyer exactement le même message plus tard (après le 2026-12-02) réussira. J'aurais choisi **`Client`** (`Sender` en 1.2) : la demande du client ne peut pas être satisfaite en l'état, et c'est à lui de changer d'action (choisir un autre livre, attendre `retourPrevu`). `Server` laisse croire à un incident technique, qu'un client pourrait réessayer en boucle. Par contraste, l'ISBN mal formé (cas 1) est bien un `Client`, car le code le fixe explicitement dans `faultClient`.
+
+4. **`mustUnderstand`.**
+   - `mustUnderstand="1"` : `HTTP 500`, `faultcode` = `S:MustUnderstand`, `faultstring` = `MustUnderstand headers:[{http://supnum.mr/bib}jeton] are not understood`. Le service ne possède aucun handler pour `bib:jeton`. Or la règle SOAP est stricte : un en-tête obligatoire qu'on ne comprend pas interdit de traiter le message. Le Body n'est **pas** exécuté (aucun emprunt créé).
+   - `mustUnderstand="0"` (ou attribut absent, comme à l'étape 3) : `HTTP 200`, emprunt `E-2026-0813` créé. L'en-tête est facultatif et simplement ignoré.
+
+5. **Fault 1.2 écrite à la main vs Faults 1.1 reçues.** `xmllint --noout xml/03-fault-sender-12.xml` ne signale rien.
+
+   | | SOAP 1.1 (reçues) | SOAP 1.2 (`03-fault-sender-12.xml`) |
+   |---|---|---|
+   | Espace de noms de l'enveloppe | `http://schemas.xmlsoap.org/soap/envelope/` | `http://www.w3.org/2003/05/soap-envelope` |
+   | Code | `<faultcode>S:Client</faultcode>` : texte simple, non qualifié par l'espace SOAP | `<soap:Code><soap:Value>soap:Sender</soap:Value>` + `<soap:Subcode>` facultatif et imbricable (`bib:IsbnMalForme`) |
+   | Valeurs du code | `Client` / `Server` / `MustUnderstand` / `VersionMismatch` | `Sender` / `Receiver` / `MustUnderstand` / `VersionMismatch` / `DataEncodingUnknown` |
+   | Message | `<faultstring>` : un seul texte, sans langue | `<soap:Reason><soap:Text xml:lang="fr">` : un texte par langue (`xml:lang` obligatoire) |
+   | Détail | `<detail>` sans préfixe | `<soap:Detail>` dans l'espace SOAP |
+   | Éléments | `faultcode`, `faultstring`, `faultactor`, `detail` non qualifiés | `Code`, `Reason`, `Node`, `Role`, `Detail`, tous qualifiés |
+   | HTTP | toujours 500 | `400` pour `Sender`, `500` pour `Receiver` |
+   | Content-Type | `text/xml` + en-tête `SOAPAction` | `application/soap+xml` (l'action passe en paramètre `action=`) |
+
+   La Fault 1.2 est donc plus structurée : code hiérarchique (Subcode), raisons multilingues, et un code HTTP cohérent avec le coupable.
