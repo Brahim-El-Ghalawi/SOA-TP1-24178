@@ -1,0 +1,28 @@
+### 01-emprunter.xml
+$ curl -i -X POST http://localhost:8080/bib/EmpruntService -H "Content-Type: text/xml; charset=utf-8" -H 'SOAPAction: ""' --data-binary @xml/01-emprunter.xml
+HTTP/1.1 200 OK
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:emprunterLivreResponse xmlns:ns2="http://supnum.mr/bib"><emprunt><numero>E-2026-0812</numero><dateRetour>2026-12-14</dateRetour></emprunt></ns2:emprunterLivreResponse></S:Body></S:Envelope>
+### 02-emprunter-12.xml
+$ curl -i -X POST http://localhost:8080/bib/EmpruntService -H "Content-Type: text/xml; charset=utf-8" -H 'SOAPAction: ""' --data-binary @xml/02-emprunter-12.xml
+HTTP/1.1 500 Internal Server Error
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault xmlns:ns4="http://www.w3.org/2003/05/soap-envelope"><faultcode>S:VersionMismatch</faultcode><faultstring>Couldn't create SOAP message. Expecting Envelope in namespace http://schemas.xmlsoap.org/soap/envelope/, but got http://www.w3.org/2003/05/soap-envelope</faultstring></S:Fault></S:Body></S:Envelope>
+### 04-rendre-errone.xml
+$ curl -i -X POST http://localhost:8080/bib/EmpruntService -H "Content-Type: text/xml; charset=utf-8" -H 'SOAPAction: ""' --data-binary @xml/04-rendre-errone.xml
+HTTP/1.1 500 Internal Server Error
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><S:Fault xmlns:ns4="http://www.w3.org/2003/05/soap-envelope"><faultcode>S:Client</faultcode><faultstring>Couldn't create SOAP message due to exception: unexpected XML tag. expected: {http://schemas.xmlsoap.org/soap/envelope/}Envelope but found: {http://schemas.xmlsoap.org/soap/envelope/}envelope</faultstring></S:Fault></S:Body></S:Envelope>
+### 05-rendre-corrige.xml
+$ curl -i -X POST http://localhost:8080/bib/EmpruntService -H "Content-Type: text/xml; charset=utf-8" -H 'SOAPAction: ""' --data-binary @xml/05-rendre-corrige.xml
+HTTP/1.1 200 OK
+Transfer-encoding: chunked
+Content-type: text/xml; charset=utf-8
+
+<?xml version='1.0' encoding='UTF-8'?><S:Envelope xmlns:S="http://schemas.xmlsoap.org/soap/envelope/"><S:Body><ns2:rendreLivreResponse xmlns:ns2="http://supnum.mr/bib"><penalite>0</penalite></ns2:rendreLivreResponse></S:Body></S:Envelope>

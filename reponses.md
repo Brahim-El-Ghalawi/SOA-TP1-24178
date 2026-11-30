@@ -48,6 +48,41 @@ Fichiers : `emprunt-codefirst/xml/wsdl-codefirst.xml`, `schema-codefirst.xsd`, `
 
 ### Vérification dans SoapUI
 
-- Requête envoyée depuis SoapUI : ...
-- Réponse reçue : ...
-- Constat : identique à curl (oui/non)
+La requête et la réponse de référence (capturées avec `curl -i -v`) sont dans `00-etape2-requete.xml` et `00-etape2-reponse.xml` ; `00-etape2-attendu-soapui.md` liste ce que l'onglet Raw de SoapUI doit afficher (mêmes en-têtes `Content-Type: text/xml` et `SOAPAction: ""`, même enveloppe SOAP 1.1, mêmes éléments non préfixés).
+
+## Étape 3
+
+Fichiers : `emprunt-codefirst/xml/01-emprunter.xml`, `02-emprunter-12.xml`, `04-rendre-errone.xml` (message fourni, avec ses 5 erreurs), `05-rendre-corrige.xml` (message corrigé). Les sorties curl complètes sont dans `resultats-etape3.txt` (serveur fraîchement redémarré).
+
+Résultats :
+
+| Fichier | HTTP | Réponse |
+|---|---|---|
+| `01-emprunter.xml` | 200 OK | `emprunterLivreResponse` : `numero` = `E-2026-0812`, `dateRetour` = aujourd'hui + 14 jours |
+| `02-emprunter-12.xml` | 500 | Fault `S:VersionMismatch` |
+| `04-rendre-errone.xml` | 500 | Fault `S:Client` (« unexpected XML tag … found envelope ») |
+| `05-rendre-corrige.xml` | 200 OK | `rendreLivreResponse` : `penalite` = `0` |
+
+1. **Pourquoi POST ?** Le binding SOAP/HTTP (`transport="http://schemas.xmlsoap.org/soap/http"`) transmet toujours l'enveloppe SOAP dans le **corps** de la requête HTTP. Or seul POST porte un corps. SOAP n'utilise pas la sémantique HTTP (GET = lire, POST = créer…) : HTTP n'est qu'un tuyau, une seule URL pour toutes les opérations, et c'est l'élément du Body (`emprunterLivre`, `rendreLivre`) qui dit quelle opération appeler. GET sert uniquement à récupérer les métadonnées (`?wsdl`, `?xsd=1`).
+
+2. **Le jeton a-t-il bloqué le traitement ?** Non : réponse 200. Le bloc `bib:jeton` ne porte pas l'attribut `soap:mustUnderstand="1"`, donc il est **facultatif** : un nœud SOAP qui ne le connaît pas a le droit de l'ignorer. Le service n'a aucun gestionnaire (handler) pour `{http://supnum.mr/bib}jeton` : il l'ignore et traite le Body.
+
+3. **Message SOAP 1.2.** Le service répond `HTTP 500` avec une Fault **`VersionMismatch`** :
+   `Couldn't create SOAP message. Expecting Envelope in namespace http://schemas.xmlsoap.org/soap/envelope/, but got http://www.w3.org/2003/05/soap-envelope`.
+   Le binding lu à l'étape 2 utilise `xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"`, c'est-à-dire **SOAP 1.1 uniquement**. La version SOAP est identifiée par l'espace de noms de l'enveloppe : le serveur ne reconnaît pas celui de SOAP 1.2 et renvoie donc la faute standard prévue pour ce cas, elle-même formulée en SOAP 1.1. (Si on envoie en plus le Content-Type SOAP 1.2 `application/soap+xml`, le serveur répond `415 Unsupported Media Type` avant même de lire le XML.)
+
+4. **Les cinq erreurs et leur correction.**
+
+   | # | Erreur | Correction | Détectée par le serveur ? |
+   |---|---|---|---|
+   | 1 | `<soap:envelope>` en minuscule (XML est sensible à la casse) | `<soap:Envelope>` | **Oui** : Fault `Client`, « expected Envelope but found envelope » |
+   | 2 | Balise fermante `</rendreLivre>` sans préfixe, alors que l'ouvrante est `<bib:rendreLivre>` : XML mal formé | `</bib:rendreLivre>` | **Oui** : erreur de parsing (aussi signalée par `xmllint`) |
+   | 3 | Espace de noms `http://supnum.mr/bibliotheque` au lieu du `targetNamespace` du WSDL | `xmlns:bib="http://supnum.mr/bib"` | **Oui** : Fault `Client`, « Cannot find dispatch method for {http://supnum.mr/bibliotheque}rendreLivre » |
+   | 4 | Paramètre `<bib:numero>` : mauvais nom et préfixé, alors que le XSD déclare `numeroEmprunt` non qualifié | `<numeroEmprunt>E-2026-0812</numeroEmprunt>` | **Non** : 200 OK, `penalite` = 0 |
+   | 5 | `soap:Header` placé **après** `soap:Body` (SOAP impose Header, s'il existe, comme premier enfant de l'Envelope) | Déplacer le Header avant le Body | **Non** : 200 OK |
+
+   Chaque erreur a été testée isolément pour savoir lesquelles le serveur détecte. Deux erreurs passent **silencieusement** :
+   - **Erreur 4** : JAX-WS (JAXB) ne valide pas le message contre le XSD par défaut. Un élément inconnu est ignoré et le paramètre `numeroEmprunt` reçoit simplement `null`. Comme `rendreLivre` renvoie toujours `0` à ce stade, la réponse semble correcte alors que le numéro n'a jamais été lu. (Après l'étape 4, ce même message provoque la Fault « Numéro d'emprunt inconnu : null ».)
+   - **Erreur 5** : l'implémentation Metro est tolérante sur l'ordre Header/Body : elle trouve le Body et ignore le Header facultatif mal placé. Le message n'est pourtant pas conforme à SOAP 1.1.
+
+   Ces erreurs silencieuses sont les plus dangereuses : le client croit que l'appel a réussi. Seule une validation de schéma (voir `@SchemaValidation`, étape 6) les ferait remonter.
