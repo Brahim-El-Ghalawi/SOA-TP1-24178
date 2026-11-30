@@ -144,3 +144,31 @@ Test avec `X-1999-0001` → `HTTP 500`, `faultcode` = `S:Client`, `faultstring` 
    | Content-Type | `text/xml` + en-tête `SOAPAction` | `application/soap+xml` (l'action passe en paramètre `action=`) |
 
    La Fault 1.2 est donc plus structurée : code hiérarchique (Subcode), raisons multilingues, et un code HTTP cohérent avec le coupable.
+
+## Étape 5
+
+Projet `emprunt-contractfirst/` : `pom.xml` (copie de la partie A, `artifactId` = `emprunt-contractfirst`, `mainClass` = `mr.supnum.bib.impl.Serveur`, plugin `jaxws-maven-plugin` 4.0.2 / `wsimport`) et le contrat `src/main/resources/wsdl/EmpruntService.wsdl`.
+
+`mvn generate-sources` (« parsing WSDL... Generating code... ») a produit dans `target/generated-sources/wsimport/mr/supnum/bib/contrat/` : `EmpruntPortType.java`, `EmpruntService.java` (classe `Service` côté client), `EmpruntType.java`, `EmprunterLivre.java`, `EmprunterLivreResponse.java`, `LivreIndisponible.java`, `LivreIndisponibleFault.java`, `ObjectFactory.java`, `package-info.java`. Le dossier `target/` n'est pas versionné : il est recréé à chaque build.
+
+1. **Opération, fault et action SOAP.**
+   - Opération : `emprunterLivre` dans le `portType` `EmpruntPortType` (entrée `bib:emprunterLivreRequest` → élément `bib:emprunterLivre`, sortie `bib:emprunterLivreResponse` → élément `bib:emprunterLivreResponse`).
+   - Message de fault : `<wsdl:fault name="LivreIndisponible" message="bib:LivreIndisponibleFault"/>`. Le message `LivreIndisponibleFault` a un part `fault` qui référence l'élément `bib:LivreIndisponible` (`isbn` : `IsbnType`, `retourPrevu` : `xs:date`).
+   - Action SOAP : `<soap:operation soapAction="http://supnum.mr/bib/emprunterLivre"/>` dans le binding `EmpruntSoapBinding`. Le client doit donc envoyer l'en-tête HTTP `SOAPAction: "http://supnum.mr/bib/emprunterLivre"`. On la retrouve dans le code généré : `@WebMethod(action = "http://supnum.mr/bib/emprunterLivre")`.
+
+2. **Signature dans `EmpruntPortType`.**
+   ```java
+   @WebMethod(action = "http://supnum.mr/bib/emprunterLivre")
+   @WebResult(name = "emprunt", targetNamespace = "http://supnum.mr/bib")
+   @RequestWrapper(localName = "emprunterLivre", ..., className = "mr.supnum.bib.contrat.EmprunterLivre")
+   @ResponseWrapper(localName = "emprunterLivreResponse", ..., className = "mr.supnum.bib.contrat.EmprunterLivreResponse")
+   public EmpruntType emprunterLivre(
+       @WebParam(name = "idAdherent", targetNamespace = "http://supnum.mr/bib") String idAdherent,
+       @WebParam(name = "isbn", targetNamespace = "http://supnum.mr/bib") String isbn)
+       throws LivreIndisponibleFault;
+   ```
+   Comme le WSDL est en document/literal *wrapped* (élément nommé comme l'opération, un seul part `parameters`), wsimport « déballe » le wrapper : les enfants deviennent des paramètres Java. Remarque : chaque `@WebParam` porte `targetNamespace = "http://supnum.mr/bib"`, à cause de `elementFormDefault="qualified"`. Le type `IsbnType` devient un simple `String` : le motif n'existe pas en Java.
+
+3. **Type Java de `dateRetour`.** `javax.xml.datatype.XMLGregorianCalendar` (dans `EmpruntType` ; même chose pour `retourPrevu` dans `LivreIndisponible`), car le contrat déclare `xs:date`. En partie A c'était l'inverse : le champ Java `String dateRetour` a produit `xs:string` dans le XSD généré. Le contrat ne disait donc pas que c'est une date, et n'importe quelle chaîne était acceptée. Ici le type est imposé par le contrat ; d'où la méthode utilitaire `date(LocalDate)` dans l'implémentation pour convertir `LocalDate` → `XMLGregorianCalendar`.
+
+4. **Classe d'exception générée.** `LivreIndisponibleFault` (annotée `@WebFault(name = "LivreIndisponible", targetNamespace = "http://supnum.mr/bib")`, constructeur `LivreIndisponibleFault(String message, LivreIndisponible faultInfo)`). Son nom vient de l'attribut `name` du **`wsdl:message`** référencé par la fault : `<wsdl:message name="LivreIndisponibleFault">`. Le bean de détail `LivreIndisponible` tire, lui, son nom de l'**élément** XSD `LivreIndisponible`, et le `name` de `@WebFault` vient aussi de cet élément. En partie A, c'était l'inverse : le nom de la classe Java `LivreIndisponibleException` avait donné son nom au message du WSDL.
